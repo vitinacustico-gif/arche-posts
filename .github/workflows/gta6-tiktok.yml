@@ -13,19 +13,37 @@ jobs:
   agendar:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: gta6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
       - name: Instalar Postiz CLI
         run: npm install -g postiz
       - name: Agendar Reels no TikTok
         env:
           POSTIZ_API_KEY: ${{ secrets.POSTIZ_API_KEY }}
         run: |
-          if [ -z "$POSTIZ_API_KEY" ]; then echo "Falta o segredo POSTIZ_API_KEY no repositório."; exit 1; fi
+          pendentes=$(python3 - <<'PY'
+          import datetime, json, pathlib, zoneinfo
+          br = zoneinfo.ZoneInfo("America/Sao_Paulo")
+          limite = datetime.datetime.now(br) + datetime.timedelta(minutes=10)
+          est = pathlib.Path("gta6/tiktok/agendados.json")
+          feito = json.loads(est.read_text()) if est.exists() else {}
+          cal = json.loads(pathlib.Path("gta6/calendario.json").read_text(encoding="utf-8"))
+          print(sum(1 for c in cal if c.get("formato") == "reel" and c["id"] not in feito
+                    and datetime.datetime.fromisoformat(f'{c["data"]}T{c["hora"]}:00').replace(tzinfo=br) > limite))
+          PY
+          )
+          if [ "$pendentes" = "0" ]; then
+            echo "::notice title=Nada para agendar::Nenhum Reel futuro em gta6/calendario.json. Nada foi enviado ao Postiz."
+            exit 0
+          fi
+          if [ -z "$POSTIZ_API_KEY" ]; then
+            echo "::error title=Falta o segredo POSTIZ_API_KEY::Há $pendentes Reel(s) para agendar. Cadastre POSTIZ_API_KEY em Settings > Secrets and variables > Actions > Repository secrets."
+            exit 1
+          fi
           python3 gta6/tiktok/agendar.py
       - name: Salvar o que foi agendado
         run: |
